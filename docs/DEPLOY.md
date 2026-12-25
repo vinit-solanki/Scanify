@@ -63,8 +63,11 @@ Scanify API 2.0.0 started (env=production, ai=True, billing=False)
 Open `https://<service>.onrender.com/api/v1/health`. It should return
 `{"status":"ok", ..., "database":true,"ocr":true}`.
 
-If Render gave the service a different URL than `https://scanify-backend.onrender.com`, update
-the `/api` rewrite in `frontend/vercel.json` and push.
+If Render gave the service a different URL than `https://scanify-backend.onrender.com` (it adds a
+suffix such as `-lqve` when the name is taken), update the `/api` rewrite in
+`frontend/vercel.json` and push. Symptom when it's wrong: `https://<your-app>.vercel.app/api/v1/health`
+shows a plain "Not Found" page instead of JSON, because Vercel is forwarding to someone else's
+service.
 
 ## 4. Website: Vercel
 
