@@ -13,8 +13,10 @@ v1 demo videos: [Demo 1](https://drive.google.com/file/d/1VJj1Ogb7y6-Tw4EtWxPeac
 
 ## What it does
 
-- **Photo or text in.** Tesseract OCR with label-specific preprocessing, plus repairs for typical
-  misreads ("79" for "7g", "Omg" for "0mg", merged table columns).
+- **Photo or text in.** Photos are read on the user's device with Tesseract.js (WebAssembly), so
+  scans take seconds even on a free server and the photo never leaves the phone. The server reads
+  the photo itself only if the browser can't. Parsing repairs typical OCR misreads ("79" for
+  "7g", "Omg" for "0mg", merged table columns).
 - **Correct numbers.** Per-100 g and per-serving columns, kJ vs kcal, salt vs sodium, mg vs g,
   serving sizes, and physically impossible values rejected rather than scored.
 - **Explainable scores.** Every product starts at 70; each adjustment (sugars, saturated fat,
@@ -35,7 +37,7 @@ v1 demo videos: [Demo 1](https://drive.google.com/file/d/1VJj1Ogb7y6-Tw4EtWxPeac
 
 | Part | How | Why |
 | --- | --- | --- |
-| Reading the label | Tesseract OCR (on the server) | Free, private, no per-call cost |
+| Reading the label | Tesseract OCR, in the browser (server fallback) | Free, private, fast on any server |
 | Numbers, score, Nutri-Score, alerts | Deterministic rules in `backend/app/analysis` | Repeatable, testable, explainable; an LLM never decides a health score |
 | "What this means" summary | LLM via OpenRouter, from the computed analysis only | Friendly wording; labelled "AI-written" in the UI |
 
@@ -45,7 +47,7 @@ fail because of the AI. The model list is a comma-separated fallback chain (`LLM
 ## Architecture
 
 ```
-Browser ──► Vercel (React SPA) ──/api/*──► Render (FastAPI + Tesseract) ──► Neon Postgres
+Browser (Tesseract.js) ──► Vercel (React SPA) ──/api/*──► Render (FastAPI) ──► Neon Postgres
                                                      └──► OpenRouter (background explanations)
 ```
 

@@ -30,10 +30,18 @@ in the client.
 ### Analysis pipeline (`analysis/pipeline.py`)
 
 ```
-image ─► OCR (psm 3; retry binarized psm 6 if the result looks poor)
+photo ─► OCR in the browser (Tesseract.js) ─► text, sent with source=image
+          └─ if the browser can't: upload ─► server OCR (Tesseract, one 25 s budget)
 text  ─► normalize (OCR repairs) ─► detect sections ─► parse nutrition ─► parse ingredients
       ─► allergens / diet / additives ─► score each goal ─► Nutri-Score ─► confidence ─► insights
 ```
+
+- **OCR runs on the user's device.** Render's free instance has about a tenth of a CPU, too
+  slow for Tesseract (a label took over 25 s). The browser runs the same engine as WebAssembly
+  (`frontend/src/lib/ocr.ts`) with the same preprocessing (scale to 1600–2400 px, grayscale,
+  auto-contrast, sharpen, and a binarized second pass when the first looks poor). A label reads
+  in a few seconds, only text is uploaded, and the cost scales with users for free. Engine and
+  English model (~7 MB, cached) are self-hosted under `/ocr/<version>/`.
 
 - Nutrition parsing understands per-100 g vs per-serving columns, kJ/kcal, salt vs sodium and
   %DV. It repairs common OCR errors and drops physically impossible values instead of scoring
@@ -41,7 +49,8 @@ text  ─► normalize (OCR repairs) ─► detect sections ─► parse nutriti
 - Scoring starts every product at 70 and applies rule-based adjustments. Each one becomes a
   "factor" with points and a reason, which is what the UI's *Why this score* shows.
 - The report for all three goals is computed in one pass, so switching goal is instant.
-- Only the extracted text is stored. Photos are processed in memory and discarded.
+- Only the extracted text is stored. Photos normally never reach the server; when they do (the
+  fallback), they are processed in memory and discarded.
 
 ### AI explanations (`integrations/llm.py`)
 
@@ -75,7 +84,8 @@ allergens.
   quota.
 - An in-memory sliding-window rate limiter (per IP and per user) protects auth, scanning and the
   public demo. The real client IP comes from `X-Forwarded-For` using `FORWARDED_PROXY_HOPS`.
-- OCR runs in a worker thread behind a concurrency limiter (`OCR_MAX_CONCURRENCY`).
+- Server OCR (fallback) runs in a worker thread behind a concurrency limiter
+  (`OCR_MAX_CONCURRENCY`), single-threaded (`OMP_THREAD_LIMIT=1`), within one time budget.
 
 ### Data model
 
@@ -104,7 +114,7 @@ allergens.
 | Constraint | How it's handled |
 | --- | --- |
 | Render free sleeps after ~15 min idle | Client retries with a "waking up" banner; the landing page pings `/health` early |
-| 512 MB RAM, shared CPU | One worker, OCR concurrency 1, images downscaled client-side |
+| 512 MB RAM, ~0.1 CPU | OCR runs in the browser; the server only parses text (~200 ms per scan) |
 | No persistent disk on Render free | Postgres on Neon; nothing is written to local disk |
 | Free LLMs come and go, and rate-limit | Fallback chain with cooldowns; rule-based text when all fail |
 | Free Postgres connection caps | Pool of 5 (+5 overflow), pre-ping, PgBouncer-safe settings for pooled URLs |
@@ -115,8 +125,9 @@ The boundaries above are where to cut when traffic grows:
 
 1. **More API instances:** move the rate limiter and LLM cooldowns from memory to Redis (or
    Postgres). The rest of the API is stateless.
-2. **Heavy OCR:** move `ocr.extract_text` and the LLM call behind a queue (e.g. a Postgres-backed
-   job table or Redis). Scans already have an async status, so the client needs no changes.
+2. **Background work:** move the LLM call (and fallback OCR) behind a queue (e.g. a
+   Postgres-backed job table or Redis). Scans already have an async status, so the client needs
+   no changes.
 3. **Better OCR on hard photos:** swap the OCR integration for a cloud vision API behind the same
    function.
 4. **Product database:** look up barcodes (e.g. Open Food Facts) before OCR and cache results.

@@ -59,3 +59,37 @@ async def test_ocr_g_misreads_are_repaired_on_a_real_photo() -> None:
     assert (s.energy_kcal, s.fat_g, s.carbohydrate_g, s.protein_g, s.sodium_mg) == (150, 8, 18, 2, 180)
     assert {"E621", "E129"} <= {a.code for a in report.additives}
     assert "milk" in {a.code for a in report.allergens.contains}
+
+
+def test_preprocess_caps_large_images() -> None:
+    out = ocr.preprocess(Image.new("RGB", (4000, 3000), "white"))
+    assert max(out.size) == 2400
+
+
+def _fake_tesseract(monkeypatch: pytest.MonkeyPatch, passes: list[tuple[str, float]]) -> list[float]:
+    """Replace Tesseract: each call returns the next text, or raises like a timeout."""
+    timeouts: list[float] = []
+    results = iter(passes)
+
+    def fake(_img, *, lang, config, timeout):  # type: ignore[no-untyped-def]
+        timeouts.append(timeout)
+        text, takes = next(results)
+        if takes > timeout:
+            raise RuntimeError("Tesseract process timeout")
+        return text
+
+    monkeypatch.setattr(ocr.pytesseract, "image_to_string", fake)
+    return timeouts
+
+
+def test_second_pass_timing_out_keeps_the_first_result(monkeypatch: pytest.MonkeyPatch) -> None:
+    timeouts = _fake_tesseract(monkeypatch, [("Sugar 5g", 0), ("never", 999)])
+    result = ocr._run_ocr(Image.new("RGB", (800, 600), "white"))
+    assert result.text == "Sugar 5g" and result.passes == 2
+    assert all(t <= ocr.get_settings().ocr_timeout_seconds for t in timeouts)  # one budget, not per pass
+
+
+def test_first_pass_timing_out_is_reported(monkeypatch: pytest.MonkeyPatch) -> None:
+    _fake_tesseract(monkeypatch, [("never", 999)])
+    with pytest.raises(RuntimeError):
+        ocr._run_ocr(Image.new("RGB", (800, 600), "white"))

@@ -12,6 +12,7 @@ import logging
 import os
 import re
 import shutil
+import time
 from dataclasses import dataclass
 
 import anyio
@@ -117,8 +118,8 @@ def preprocess(image: Image.Image) -> Image.Image:
     if longest < 1600:
         scale = 2000 / longest
         gray = gray.resize((int(gray.width * scale), int(gray.height * scale)), Image.Resampling.LANCZOS)
-    elif longest > 3200:
-        scale = 3200 / longest
+    elif longest > 2400:  # more pixels cost time without helping label-sized text
+        scale = 2400 / longest
         gray = gray.resize((int(gray.width * scale), int(gray.height * scale)), Image.Resampling.LANCZOS)
     gray = ImageOps.autocontrast(gray, cutoff=1)
     return gray.filter(ImageFilter.SHARPEN)
@@ -151,22 +152,34 @@ def _label_score(text: str) -> int:
 
 
 def _run_ocr(image: Image.Image) -> OcrResult:
+    """Read a label within one time budget (``OCR_TIMEOUT_SECONDS``) for the whole request.
+
+    Normally browsers read photos themselves and send text; this path serves API clients and
+    browsers that can't run OCR, so it must stay bounded on a small free-tier CPU.
+    """
     settings = get_settings()
+    deadline = time.monotonic() + settings.ocr_timeout_seconds
     gray = preprocess(image)
 
     def read(img: Image.Image, psm: int) -> str:
+        remaining = deadline - time.monotonic()
+        if remaining < 1:
+            raise RuntimeError("OCR time budget used up")
         return pytesseract.image_to_string(
-            img, lang=settings.ocr_languages, config=f"--oem 1 --psm {psm}", timeout=settings.ocr_timeout_seconds
+            img, lang=settings.ocr_languages, config=f"--oem 1 --psm {psm}", timeout=remaining
         )
 
     # psm 3 (automatic page segmentation) keeps side-by-side blocks apart, which matters on
     # packs that print the nutrition panel next to the ingredient list. psm 4/6 merge them.
     text = read(gray, 3)
     passes = 1
-    if _label_score(text) < 40:
+    if _label_score(text) < 40 and deadline - time.monotonic() > 5:
         # Low-contrast or busy packaging: try a binarised image in single-block mode.
         passes = 2
-        alt = read(_binarize(gray), 6)
+        try:
+            alt = read(_binarize(gray), 6)
+        except RuntimeError:  # out of time: the first pass is still a usable answer
+            alt = ""
         if _label_score(alt) > _label_score(text):
             text = alt
     return OcrResult(text=text.strip(), passes=passes, width=image.width, height=image.height)
@@ -182,5 +195,6 @@ async def extract_text(data: bytes) -> OcrResult:
         return await anyio.to_thread.run_sync(_run_ocr, image, limiter=_get_limiter())
     except RuntimeError as exc:  # pytesseract raises RuntimeError on timeout
         raise UnprocessableError(
-            "Reading the image took too long. Try a smaller or sharper photo.", code="ocr_timeout"
+            "Reading this photo on the server took too long. Try again, or paste the label text instead.",
+            code="ocr_timeout",
         ) from exc

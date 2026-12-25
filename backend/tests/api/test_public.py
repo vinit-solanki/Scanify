@@ -69,3 +69,10 @@ async def test_password_reset_flag_is_false_only_in_production_without_smtp(clie
     settings_override(SMTP_HOST="smtp.example.com")
     res = await client.get("/api/v1/meta")
     assert res.json()["features"]["password_reset_email"] is True
+
+
+async def test_demo_accepts_text_read_from_a_photo(client) -> None:
+    photo = await client.post("/api/v1/demo/analyze", data={"text": BISCUIT_LABEL, "source": "image"})
+    typed = await client.post("/api/v1/demo/analyze", data={"text": BISCUIT_LABEL})
+    assert photo.status_code == typed.status_code == 200, photo.text
+    assert photo.json()["report"]["confidence"]["value"] < typed.json()["report"]["confidence"]["value"]

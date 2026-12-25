@@ -23,6 +23,7 @@ import { ReportView } from "@/components/report/ReportView"
 import { ScanInput, type ScanInputValue } from "@/components/ScanInput"
 import { Button } from "@/components/ui/button"
 import { api, ApiError, errorMessage, warmUp } from "@/lib/api"
+import { buildScanForm } from "@/lib/scanForm"
 import { MODE_LABEL } from "@/lib/format"
 import { useMeta } from "@/lib/queries"
 import type { DemoResult, Mode, Plan } from "@/lib/types"
@@ -67,13 +68,8 @@ function DemoSection() {
   const resultRef = useRef<HTMLDivElement>(null)
 
   const demo = useMutation({
-    mutationFn: (input: ScanInputValue) => {
-      const form = new FormData()
-      if (input.image) form.append("image", input.image)
-      if (input.text) form.append("text", input.text)
-      form.append("mode", input.mode)
-      return api<DemoResult>("/demo/analyze", { method: "POST", form, auth: false })
-    },
+    mutationFn: async (input: ScanInputValue) =>
+      api<DemoResult>("/demo/analyze", { method: "POST", form: await buildScanForm(input), auth: false }),
     onSuccess: (data) => {
       setResult(data)
       setMode(data.report.mode)

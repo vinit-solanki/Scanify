@@ -23,6 +23,7 @@ ENV PATH="/app/.venv/bin:$PATH" \
     PYTHONDONTWRITEBYTECODE=1 \
     ENVIRONMENT=production \
     TESSERACT_CMD=/usr/bin/tesseract \
+    OMP_THREAD_LIMIT=1 \
     PORT=10000
 
 USER scanify

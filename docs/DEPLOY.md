@@ -115,7 +115,7 @@ simulated upgrade only exists in development. To sell Pro:
 
 | | Free limit | Effect |
 | --- | --- | --- |
-| Render | 512 MB RAM, a fraction of a CPU, sleeps when idle | Photo scans are slower than on a laptop (text scans stay fast); cold starts |
+| Render | 512 MB RAM, ~0.1 CPU, sleeps when idle | Fine: photos are read in the browser, the server only parses text; cold starts |
 | Neon | Storage cap, compute auto-suspends | Plenty for thousands of users' text-only scans |
 | OpenRouter free models | Rate limits, models change | Falls back to rule-based summaries |
 | Vercel Hobby | Non-commercial use | Move to Pro (or Cloudflare Pages) before charging money |

@@ -45,11 +45,16 @@ async def create_scan(
     text: str | None = Form(default=None, description="Label text, if not uploading a photo"),
     mode: str | None = Form(default=None),
     title: str | None = Form(default=None, max_length=160),
+    source: Literal["text", "image"] | None = Form(
+        default=None, description='"image" when the text was read from a photo on the device'
+    ),
     user: User = CurrentUser,
     db: AsyncSession = DB,
 ) -> ScanOut:
     chosen = normalize_mode(mode or (user.preferences or {}).get("default_mode"))
-    scan = await scan_service.create_scan(db, user, text=text, image=await read_upload(image), mode=chosen, title=title)
+    scan = await scan_service.create_scan(
+        db, user, text=text, image=await read_upload(image), mode=chosen, title=title, text_source=source
+    )
     _schedule_ai(background, scan.id, scan.mode)
     return scan_service.to_out(scan)
 

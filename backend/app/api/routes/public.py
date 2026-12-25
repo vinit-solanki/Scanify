@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+from typing import Literal
+
 from fastapi import APIRouter, Depends, File, Form, UploadFile
 from sqlalchemy import text as sql_text
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -83,10 +85,17 @@ async def demo_analyze(
     image: UploadFile | None = File(default=None),
     text: str | None = Form(default=None),
     mode: str | None = Form(default="general"),
+    source: Literal["text", "image"] | None = Form(
+        default=None, description='"image" when the text was read from a photo on the device'
+    ),
 ) -> DemoResult:
     """Analyse a label without an account. Nothing is stored; AI narration is reserved for members."""
-    label_text, source = await scan_service.read_label_text(text=text, image=await read_upload(image))
+    label_text, label_source = await scan_service.read_label_text(
+        text=text, image=await read_upload(image), text_source=source
+    )
     chosen = normalize_mode(mode)
-    report = scan_service.run_analysis(label_text, mode=chosen, profile=scan_service.profile_for(None), source=source)
+    report = scan_service.run_analysis(
+        label_text, mode=chosen, profile=scan_service.profile_for(None), source=label_source
+    )
     explanation = scan_service.build_rule_explanation(report, chosen)
     return DemoResult(report=report, explanation=explanation, raw_text=label_text)

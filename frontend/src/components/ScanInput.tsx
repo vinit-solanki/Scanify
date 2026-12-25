@@ -1,6 +1,7 @@
 import { Camera, ClipboardPaste, ImageUp, ScanLine, X } from "lucide-react"
-import { useEffect, useId, useRef, useState, type DragEvent, type FormEvent } from "react"
+import { useEffect, useId, useRef, useState, useSyncExternalStore, type DragEvent, type FormEvent } from "react"
 import { compressImage } from "@/lib/image"
+import { ocrStatus } from "@/lib/ocr"
 import type { Mode } from "@/lib/types"
 import { cn } from "@/lib/utils"
 import { Spinner } from "./Loader"
@@ -8,7 +9,8 @@ import { ModeTabs } from "./report/ModeTabs"
 import { Button } from "./ui/button"
 import { Textarea } from "./ui/field"
 
-const BUSY_STEPS = ["Uploading…", "Reading the label…", "Parsing nutrition…", "Scoring for your goal…"]
+// Shown after the photo has been read (or straight away for pasted text).
+const BUSY_STEPS = ["Analysing the label…", "Scoring for your goal…"]
 
 export interface ScanInputValue {
   image: File | null
@@ -56,6 +58,10 @@ export function ScanInput({
     setWasBusy(busy)
     if (!busy) setStep(0)
   }
+  const ocr = useSyncExternalStore(ocrStatus.subscribe, ocrStatus.get)
+  const busyLabel = ocr.active
+    ? `${ocr.label}${ocr.progress === null ? "" : ` ${Math.round(ocr.progress * 100)}%`}`
+    : BUSY_STEPS[step]
   useEffect(() => () => void (preview && URL.revokeObjectURL(preview)), [preview])
   useEffect(() => {
     if (!busy) return
@@ -244,7 +250,7 @@ export function ScanInput({
       >
         {busy ? (
           <>
-            <Spinner /> {BUSY_STEPS[step]}
+            <Spinner /> {busyLabel}
           </>
         ) : (
           <>

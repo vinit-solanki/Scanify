@@ -41,24 +41,33 @@ def profile_for(user: User | None) -> AnalysisProfile:
     return AnalysisProfile(allergens=prefs.get("allergens") or [], diet=prefs.get("diet") or "none")
 
 
-async def read_label_text(*, text: str | None, image: bytes | None) -> tuple[str, str]:
-    """Return (label_text, source) from either pasted text or an uploaded photo."""
+_NO_TEXT_IN_PHOTO = (
+    "We couldn't read any text in that photo. Make sure the label is in focus, well lit and fills the frame."
+)
+
+
+async def read_label_text(*, text: str | None, image: bytes | None, text_source: str | None = None) -> tuple[str, str]:
+    """Return (label_text, source) from pasted text, text read from a photo, or a photo.
+
+    ``text_source="image"`` means the browser already ran OCR on a photo and sent only its
+    text (the normal path: fast, and the photo stays on the device). The server reads the
+    photo itself only when the browser couldn't.
+    """
     settings = get_settings()
     if image:
         result = await ocr.extract_text(image)
         if len(result.text) < 15:
-            raise UnprocessableError(
-                "We couldn't read any text in that photo. "
-                "Make sure the label is in focus, well lit and fills the frame.",
-                code="no_text_found",
-            )
+            raise UnprocessableError(_NO_TEXT_IN_PHOTO, code="no_text_found")
         return result.text, "image"
+    from_photo = text_source == "image"
     text = (text or "").strip()
+    if from_photo and len(text) < 15:
+        raise UnprocessableError(_NO_TEXT_IN_PHOTO, code="no_text_found")
     if not text:
         raise UnprocessableError("Add a photo of the label or paste its text.", code="empty_input")
     if len(text) > settings.max_text_chars:
         raise PayloadTooLargeError(f"Label text must be under {settings.max_text_chars} characters.")
-    return text, "text"
+    return text, "image" if from_photo else "text"
 
 
 def run_analysis(text: str, *, mode: Mode, profile: AnalysisProfile, source: str) -> AnalysisReport:
@@ -97,10 +106,17 @@ def _apply_report(scan: Scan, report: AnalysisReport, explanation: Explanation) 
 
 
 async def create_scan(
-    db: AsyncSession, user: User, *, text: str | None, image: bytes | None, mode: Mode, title: str | None
+    db: AsyncSession,
+    user: User,
+    *,
+    text: str | None,
+    image: bytes | None,
+    mode: Mode,
+    title: str | None,
+    text_source: str | None = None,
 ) -> Scan:
     await plans.ensure_scan_quota(db, user)
-    label_text, source = await read_label_text(text=text, image=image)
+    label_text, source = await read_label_text(text=text, image=image, text_source=text_source)
     report = run_analysis(label_text, mode=mode, profile=profile_for(user), source=source)
     explanation = initial_explanation(report, mode)
     scan = Scan(

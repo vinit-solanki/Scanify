@@ -207,3 +207,20 @@ async def test_ai_failure_falls_back_to_rules(client, settings_override, monkeyp
     scan = (await client.get(f"{SCANS}/{res.json()['id']}", headers=headers)).json()
     assert scan["explanation"]["source"] == "rules" and scan["explanation"]["status"] in ("ready", "failed")
     assert scan["explanation"]["summary"]
+
+
+async def test_text_read_from_a_photo_in_the_browser_is_a_photo_scan(client) -> None:
+    headers = await register(client)
+    photo = await create(client, headers, source="image")
+    typed = await create(client, headers)
+    assert (photo["source"], typed["source"]) == ("image", "text")
+    # OCR'd text is trusted slightly less than typed text.
+    assert photo["report"]["confidence"]["value"] < typed["report"]["confidence"]["value"]
+
+
+async def test_browser_ocr_that_found_no_text_gets_the_photo_error(client) -> None:
+    headers = await register(client)
+    res = await client.post(SCANS, headers=headers, data={"text": "  blur ", "source": "image"})
+    assert res.status_code == 422 and res.json()["error"]["code"] == "no_text_found"
+    res = await client.post(SCANS, headers=headers, data={"text": BISCUIT_LABEL, "source": "camera"})
+    assert res.status_code == 422  # only "text" or "image"

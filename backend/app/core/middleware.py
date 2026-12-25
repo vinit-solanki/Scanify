@@ -34,9 +34,12 @@ class RequestContextMiddleware:
         token = request_id_ctx.set(request_id)
         start = time.perf_counter()
         status = 500
+        sent_at: float | None = None  # when the response finished, before any background tasks
 
         async def send_wrapper(message: Message) -> None:
-            nonlocal status
+            nonlocal status, sent_at
+            if message["type"] == "http.response.body" and not message.get("more_body", False):
+                sent_at = time.perf_counter()
             if message["type"] == "http.response.start":
                 status = message["status"]
                 headers = list(message.get("headers", []))
@@ -55,6 +58,6 @@ class RequestContextMiddleware:
                     scope.get("method"),
                     path,
                     status,
-                    (time.perf_counter() - start) * 1000,
+                    ((sent_at or time.perf_counter()) - start) * 1000,
                 )
             request_id_ctx.reset(token)

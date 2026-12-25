@@ -1,5 +1,6 @@
 import { keepPreviousData, useMutation, useQuery, useQueryClient } from "@tanstack/react-query"
 import { api } from "./api"
+import { buildScanForm, type ScanRequest } from "./scanForm"
 import type { Category, Meta, Mode, Page, Scan, ScanSummary, Stats, Subscription, Usage, User } from "./types"
 
 export const keys = {
@@ -59,14 +60,7 @@ export function useSubscription() {
 export function useCreateScan() {
   const qc = useQueryClient()
   return useMutation({
-    mutationFn: (input: { image?: File | Blob | null; text?: string; mode: Mode; title?: string }) => {
-      const form = new FormData()
-      if (input.image) form.append("image", input.image, input.image instanceof File ? input.image.name : "label.jpg")
-      if (input.text) form.append("text", input.text)
-      form.append("mode", input.mode)
-      if (input.title) form.append("title", input.title)
-      return api<Scan>("/scans", { method: "POST", form })
-    },
+    mutationFn: async (input: ScanRequest) => api<Scan>("/scans", { method: "POST", form: await buildScanForm(input) }),
     onSuccess: (scan) => {
       qc.setQueryData(keys.scan(scan.id), scan)
       void qc.invalidateQueries({ queryKey: keys.scans })
