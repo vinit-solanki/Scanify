@@ -1,222 +1,130 @@
-# Scanify - AI Food Label Analyzer
----
-# Demo1: https://drive.google.com/file/d/1VJj1Ogb7y6-Tw4EtWxPeac3xX_11UnsC/view?usp=sharing
+# Scanify
 
-# Demo2: https://drive.google.com/file/d/1sqlzozO60WrQxOyxebflJkh0MMqnvaXb/view?usp=sharing
----
-AI-powered food label analysis system that extracts nutrition facts, analyzes ingredients, and provides personalized health insights.
+**Understand any food label in seconds.** Photograph the back of a pack (or paste its text) and
+Scanify reads the nutrition table and ingredient list, scores the product for your goal
+(general health, diabetes or weight loss), flags your allergens and diet conflicts, and explains
+every point of the score in plain language.
 
-## Features
+Runs entirely on free tiers: **Vercel** (web) + **Render** (API) + **Neon** (Postgres) +
+**OpenRouter** free models (explanations). See [docs/DEPLOY.md](docs/DEPLOY.md).
 
-- 📸 **OCR Label Scanning** - Upload food label images for automatic text extraction
-- 📝 **Text Analysis** - Paste ingredient lists and nutrition facts for instant analysis
-- 🧠 **AI Health Insights** - Get personalized health recommendations using Gemini AI
-- 🎯 **Multi-Mode Analysis** - General, Diabetes, and Weight Loss modes
-- 🔬 **Ingredient Intelligence** - Identifies additives, allergens, and processing levels
-- 📊 **Health Scoring** - Automated health category and score calculation
+v1 demo videos: [Demo 1](https://drive.google.com/file/d/1VJj1Ogb7y6-Tw4EtWxPeac3xX_11UnsC/view?usp=sharing) ·
+[Demo 2](https://drive.google.com/file/d/1sqlzozO60WrQxOyxebflJkh0MMqnvaXb/view?usp=sharing)
 
-## Tech Stack
+## What it does
 
-### Backend
-- **Python 3.x** with Flask
-- **Google Gemini AI** for health explanations
-- **Tesseract OCR** for label text extraction
-- **OpenCV & Pillow** for image preprocessing
+- **Photo or text in.** Tesseract OCR with label-specific preprocessing, plus repairs for typical
+  misreads ("79" for "7g", "Omg" for "0mg", merged table columns).
+- **Correct numbers.** Per-100 g and per-serving columns, kJ vs kcal, salt vs sodium, mg vs g,
+  serving sizes, and physically impossible values rejected rather than scored.
+- **Explainable scores.** Every product starts at 70; each adjustment (sugars, saturated fat,
+  fibre, additives, processing...) is listed with its points. Also Nutri-Score (A–E) and a
+  NOVA-style processing estimate.
+- **Three goals.** General, diabetes (net carbs, sugars, number of added sugars, fast-digesting
+  carbohydrates) and weight loss (energy density, protein share), switchable on any scan
+  without re-uploading.
+- **Personal alerts.** 14 major allergens, "may contain" warnings, vegetarian/vegan conflicts and
+  additives of concern, matched against your saved preferences.
+- **AI explanation.** A short, plain-language summary written by an LLM *from the computed
+  analysis*, generated in the background so scans return immediately.
+- **SaaS basics.** Accounts, password reset, scan history with search/filters/favourites, usage
+  quotas, Free and Pro plans (Stripe, or simulated when no keys are set), CSV export, account
+  deletion.
 
-### Frontend
-- **React** with Vite
-- **TailwindCSS** for styling
-- **Aceternity UI** components
-- **React Router** for navigation
+### Where AI is used (and where it isn't)
 
-## Setup Instructions
+| Part | How | Why |
+| --- | --- | --- |
+| Reading the label | Tesseract OCR (on the server) | Free, private, no per-call cost |
+| Numbers, score, Nutri-Score, alerts | Deterministic rules in `backend/app/analysis` | Repeatable, testable, explainable; an LLM never decides a health score |
+| "What this means" summary | LLM via OpenRouter, from the computed analysis only | Friendly wording; labelled "AI-written" in the UI |
 
-### Backend Setup
+If every model is down or rate-limited, users get a rule-based summary instead, so scans never
+fail because of the AI. The model list is a comma-separated fallback chain (`LLM_MODEL`).
 
-1. **Navigate to backend folder**
-   ```powershell
-   cd backend
-   ```
+## Architecture
 
-2. **Install Python dependencies**
-   ```powershell
-   pip install -r requirements.txt
-   ```
-
-3. **Install Tesseract OCR**
-   - Download from: https://github.com/UB-Mannheim/tesseract/wiki
-   - Default install path: `C:\Program Files\Tesseract-OCR\`
-   - Update path in `backend/vision/ocr_agent.py` if different
-
-4. **Configure environment variables**
-   - Copy [backend/.env.example](backend/.env.example) to `backend/.env`
-   - Get your Gemini API key from: https://aistudio.google.com/app/apikey
-   - Set `GEMINI_API_KEY` in `backend/.env`
-   - `.env` files are ignored by git; do not commit real secrets
-
-5. **Start the backend server**
-   ```powershell
-   python app.py
-   ```
-   - Server runs at `http://localhost:5000`
-   - Test with: `http://localhost:5000/health`
-
-### Frontend Setup
-
-1. **Navigate to frontend folder**
-   ```powershell
-   cd frontend
-   ```
-
-2. **Install Node.js dependencies**
-   ```powershell
-   npm install
-   ```
-
-3. **Start the development server**
-   ```powershell
-   npm run dev
-   ```
-   - Frontend runs at `http://localhost:5173` (or similar)
-   - Open in browser to use the app
-
-## Usage
-
-### Image Upload Mode
-1. Click "Upload Food Label Image"
-2. Select or drag a clear photo of a food label
-3. Wait for OCR extraction and AI analysis
-4. View health insights, nutrition facts, and recommendations
-
-### Text Input Mode
-1. Click "Paste Label Text"
-2. Enter ingredients list and nutrition facts
-3. Click "Analyze Label"
-4. Get instant health analysis
-
-### Analysis Modes
-- **General** - Standard health analysis for everyone
-- **Diabetes** - Focus on sugar, carbs, and glycemic impact
-- **Weight Loss** - Emphasis on calories, fats, and portion control
-
-## API Endpoints
-
-### `GET /health`
-Health check endpoint
-- Returns: `{"status": "ok"}`
-
-### `POST /analyze`
-Main analysis endpoint
-
-**JSON Mode** (text input):
-```json
-{
-  "label_text": "Ingredients: flour, sugar...\nNutrition: Calories 150...",
-  "mode": "general"
-}
+```
+Browser ──► Vercel (React SPA) ──/api/*──► Render (FastAPI + Tesseract) ──► Neon Postgres
+                                                     └──► OpenRouter (background explanations)
 ```
 
-**Multipart Mode** (image upload):
-```
-FormData:
-  image: <file>
-  mode: "general"
+Details, data model and scaling notes: [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md).
+
+| | |
+| --- | --- |
+| **Backend** | Python 3.12, FastAPI, Pydantic v2, SQLAlchemy 2 (async), Alembic, Argon2, PyJWT, Tesseract |
+| **Frontend** | React 19, TypeScript, Vite, Tailwind CSS 4, TanStack Query, React Router, react-hook-form + zod |
+| **Tests** | pytest (unit + API, SQLite or Postgres), Vitest + Testing Library |
+
+## Run it locally
+
+Prerequisites: Python 3.12+, [uv](https://docs.astral.sh/uv/), Node 20+, and
+[Tesseract](https://github.com/UB-Mannheim/tesseract/wiki) (optional; text scans work without it).
+
+**API** (http://127.0.0.1:8000, docs at `/api/v1/docs`):
+
+```powershell
+cd backend
+Copy-Item .env.example .env   # then set LLM_API_KEY if you want AI explanations
+uv sync
+uv run uvicorn app.main:app --reload --port 8000
 ```
 
-**Response**:
-```json
-{
-  "is_valid": true,
-  "ingredients": {...},
-  "nutrition": {...},
-  "semantic_ingredients": {...},
-  "nutrition_normalized": {...},
-  "health": {
-    "health_score": 43,
-    "health_category": "Harmful",
-    "penalties": {...}
-  },
-  "explanation": "AI-generated health insights..."
-}
+SQLite is used by default and migrations run on startup. Without an `LLM_API_KEY` the app works
+fully, with rule-based summaries.
+
+**Web** (http://localhost:5173, proxies `/api` to the API):
+
+```powershell
+cd frontend
+npm install
+npm run dev
 ```
 
-## Project Structure
+## Tests and checks
+
+```powershell
+cd backend; uv run pytest; uv run ruff check .
+```
+
+```powershell
+cd frontend; npm run typecheck; npm run lint; npm test; npm run build
+```
+
+To run the backend suite against Postgres (as in production), point `TEST_DATABASE_URL` at an
+empty database:
+
+```powershell
+cd backend; $env:TEST_DATABASE_URL = "postgresql://user:pass@localhost:5432/scanify_test"; uv run pytest
+```
+
+## Project layout
 
 ```
 backend/
-├── app.py                 # Flask API server
-├── pipeline.py            # Analysis pipeline orchestrator
-├── main.py               # CLI runner (for testing)
-├── .env                  # Environment variables (Gemini API key)
-├── agents/               # Classification agents
-├── extraction/           # Text and nutrition extractors
-├── health/              # Health scoring engine
-├── intelligence/        # Ingredient classification
-├── llm/                 # Gemini AI integration
-├── nutrition/           # Nutrition normalization
-├── ontology/            # Ingredient ontology
-├── schemas/             # Data schemas
-├── validation/          # Label validation
-└── vision/              # OCR and image processing
-
+  app/
+    analysis/       OCR text clean-up, nutrition parsing, ingredients, scoring, Nutri-Score, insights
+    api/            FastAPI routes and dependencies
+    core/           settings, security, errors, rate limiting, middleware, logging
+    integrations/   Tesseract OCR, LLM (OpenRouter), email (SMTP)
+    services/       auth, scans, plans and quotas, billing
+    models/, db/    SQLAlchemy models and session
+  migrations/       Alembic
+  tests/            unit/ and api/ suites, real label photos in fixtures/
 frontend/
-├── src/
-│   ├── pages/
-│   │   ├── LandingPage.jsx
-│   │   └── ProductScan.jsx    # Main analysis UI
-│   ├── components/            # Reusable UI components
-│   ├── lib/
-│   │   ├── api.js            # Backend API calls
-│   │   └── transformResponse.js  # Response transformation
-│   └── App.jsx
-└── package.json
+  src/
+    pages/          landing, auth, app (dashboard, scan, history, detail, settings, billing)
+    components/     layout, report sections, UI primitives
+    lib/            API client (token refresh, cold-start retries), queries, types
+    auth/           session provider and route guards
+docs/               architecture and deployment guides
 ```
 
-## Development
+## Disclaimer
 
-### Running Tests
-```powershell
-# Backend - test with sample image
-cd backend
-python main.py
-```
-
-### Debugging
-- Backend logs errors to console
-- Frontend errors appear in browser console
-- Check network tab for API request/response details
-
-## Notes
-
-- Tesseract path may need adjustment based on your installation
-- Gemini API has rate limits on free tier
-- Image quality affects OCR accuracy - use clear, well-lit photos
-- Text mode is faster than image mode (no OCR needed)
-
-### Security: Removing leaked `.env` from Git history
-
-If a `.env` was committed by mistake:
-
-1. Stop tracking the file and add to `.gitignore`:
-   ```powershell
-   git rm --cached backend/.env
-   git commit -m "Stop tracking backend .env and ignore env files"
-   git push
-   ```
-2. Rotate your API key in Google AI Studio.
-3. Purge the secret from repository history using one of:
-   - BFG Repo-Cleaner (Windows-friendly): https://rtyley.github.io/bfg-repo-cleaner/
-   - git-filter-repo (official): https://github.com/newren/git-filter-repo
-
-Example using BFG with a mirror clone:
-```powershell
-git clone --mirror https://github.com/<owner>/<repo>.git
-cd <repo>.git
-java -jar bfg.jar --delete-files .env
-git reflog expire --expire-unreachable=now --all
-git gc --prune=now --aggressive
-git push --force
-```
+Scanify provides general nutrition information, not medical advice. OCR can misread labels:
+people with allergies should always check the pack itself.
 
 ## License
 

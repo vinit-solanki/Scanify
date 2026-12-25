@@ -1,37 +1,34 @@
-# Use slim Python image
-FROM python:3.12-slim
+# Scanify API — production image (Render free tier friendly: one process, ~200 MB RAM idle).
 
-# Prevent Python from writing pyc files & enable unbuffered logs
-ENV PYTHONDONTWRITEBYTECODE=1
-ENV PYTHONUNBUFFERED=1
-
-# Install system dependencies required by Tesseract + OpenCV
-RUN apt-get update && apt-get install -y \
-    tesseract-ocr \
-    libtesseract-dev \
-    libleptonica-dev \
-    libglib2.0-0 \
-    libsm6 \
-    libxext6 \
-    libxrender1 \
-    && rm -rf /var/lib/apt/lists/*
-
-# Set Tesseract environment variables
-ENV TESSERACT_PATH=/usr/bin/tesseract
-ENV TESSDATA_PREFIX=/usr/share/tesseract-ocr/5/tessdata
-
-# Set working directory
+FROM python:3.12-slim AS build
+COPY --from=ghcr.io/astral-sh/uv:0.12.10 /uv /bin/uv
+ENV UV_COMPILE_BYTECODE=1 UV_LINK_MODE=copy UV_PYTHON_DOWNLOADS=never
 WORKDIR /app
+COPY pyproject.toml uv.lock ./
+RUN uv sync --frozen --no-dev --no-install-project --extra billing
 
-# Copy and install Python dependencies first (better caching)
-COPY requirements.txt .
-RUN pip install --no-cache-dir -r requirements.txt
+FROM python:3.12-slim
+RUN apt-get update \
+    && apt-get install -y --no-install-recommends tesseract-ocr tesseract-ocr-eng \
+    && rm -rf /var/lib/apt/lists/* \
+    && useradd --create-home --uid 1000 scanify
+WORKDIR /app
+COPY --from=build /app/.venv /app/.venv
+COPY alembic.ini ./
+COPY migrations ./migrations
+COPY app ./app
 
-# Copy application code
-COPY . .
+ENV PATH="/app/.venv/bin:$PATH" \
+    PYTHONUNBUFFERED=1 \
+    PYTHONDONTWRITEBYTECODE=1 \
+    ENVIRONMENT=production \
+    TESSERACT_CMD=/usr/bin/tesseract \
+    PORT=10000
 
-# Expose Render's expected port
+USER scanify
 EXPOSE 10000
+HEALTHCHECK --interval=30s --timeout=5s --start-period=20s --retries=3 \
+    CMD python -c "import os, urllib.request; urllib.request.urlopen(f'http://127.0.0.1:{os.environ[\"PORT\"]}/health', timeout=4)"
 
-# Start Flask app using Gunicorn
-CMD ["gunicorn", "app:app", "--bind", "0.0.0.0:10000"]
+# Migrations run on startup (AUTO_MIGRATE), so deploys need no shell access.
+CMD ["sh", "-c", "exec uvicorn app.main:app --host 0.0.0.0 --port ${PORT} --workers 1 --timeout-keep-alive 30 --no-server-header"]

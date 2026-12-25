@@ -32,3 +32,9 @@ data/*.png
 !backend/.env.example
 !frontend/.env.example
 .vercel
+
+# Local databases and tool caches
+*.db
+*.db-wal
+*.db-shm
+.ruff_cache/
